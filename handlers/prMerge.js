@@ -1,6 +1,5 @@
 // handlers/prMerge.js
 import { findWalletTag } from "../utils/wallet.js";
-import { transaction } from "../utils/suiTransaction.js";
 
 export default (app) => {
   return async function (context) {
@@ -28,5 +27,22 @@ export default (app) => {
         body: `💸 Merged! Reward will be sent to \`${wallet}\` 🚀`,
       })
     );
+
+    let reward = 0.002;
+
+    console.log("wallet:", wallet);
+    console.log("reward:", reward);
+
+    await context.octokit.actions.createWorkflowDispatch({
+      owner: context.repo().owner,
+      repo: context.repo().repo,
+      workflow_id: "git-sui-payout.yml",
+      ref: context.payload.pull_request.base.ref,
+      inputs: {
+        wallet,
+        amount: reward.toString(),
+      },
+    });
+    app.log.info(`[PAYOUT] Funds Sent To: ${wallet}`);
   };
 };

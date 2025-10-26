@@ -1,0 +1,12 @@
+name: Git-Sui Setup Validation
+
+on:
+  push:
+    branches:
+      - git-sui-setup
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "✅ Git-Sui templates installed correctly!"

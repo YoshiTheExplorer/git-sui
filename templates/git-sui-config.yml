@@ -1,0 +1,5 @@
+version: 1
+payout:
+  token: SUI
+  amount: 0.01
+  cooldown_days: 3

@@ -1,0 +1,79 @@
+name: Git-Sui Payout
+
+on:
+  workflow_dispatch:
+    inputs:
+      wallet:
+        description: "Recipient Sui wallet"
+        required: true
+      amount:
+        description: "Amount (SUI)"
+        required: true
+  pull_request:
+    types: [closed]
+
+jobs:
+  payout:
+    if: github.event.pull_request.merged == true || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install + Configure + Send
+        env:
+          SUI_MNEMONIC: ${{ secrets.SUI_MNEMONIC }}
+          INPUT_WALLET: ${{ github.event.inputs.wallet }}
+          INPUT_AMOUNT: ${{ github.event.inputs.amount }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          echo "=== Install prerequisites ==="
+          sudo apt-get update -qq && sudo apt-get install -y -qq bc jq
+        
+          echo "=== Install Sui CLI ==="
+          curl -sSfL https://raw.githubusercontent.com/Mystenlabs/suiup/main/install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          echo "y" | suiup install sui@testnet
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+        
+          echo "=== Determine payout values ==="
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RECIPIENT="$INPUT_WALLET"
+            MIST=$(echo "$INPUT_AMOUNT * 1000000000" | bc)
+            AMOUNT="${MIST%.*}"
+          else
+            RECIPIENT=$(echo "$PR_BODY" | grep -oE '0x[a-fA-F0-9]{64}' | head -1)
+            AMOUNT="10000000"
+          fi
+        
+          echo "Recipient: $RECIPIENT"
+          echo "Amount: $AMOUNT"
+        
+          echo "=== Trigger interactive client setup ==="
+          # Feed answers automatically
+          printf "y\nhttps://fullnode.testnet.sui.io:443\ntestnet\n0\n" | sui client
+        
+          echo "=== Import mnemonic ==="
+          INFO=$(sui keytool import "$SUI_MNEMONIC" ed25519)
+          ADDRESS=$(echo "$INFO" | grep -o "0x[a-fA-F0-9]\+" | head -1)
+        
+          echo "=== Switch active ==="
+          printf "y\n" | sui client switch --address "$ADDRESS"
+        
+          echo "=== Find gas coin ==="
+          GAS=$(sui client gas | grep -oE '0x[a-fA-F0-9]{64}' | head -1)
+          if [ -z "$GAS" ]; then
+            echo "ERROR: No gas coin available."
+            sui client gas
+            exit 1
+          fi
+          echo "Gas coin: $GAS"
+        
+          echo "=== Transfer SUI ==="
+          sui client transfer-sui \
+            --to "$RECIPIENT" \
+            --sui-coin-object-id "$GAS" \
+            --amount "$AMOUNT" \
+            --gas-budget 20000000
+        
+          echo "=== ✅ SUCCESS ==="
